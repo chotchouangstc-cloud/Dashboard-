@@ -1,0 +1,1260 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard ปริมาณจราจรรายปี</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts: Prompt & Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- Chart.js สำหรับสร้างกราฟ -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        body {
+            font-family: 'Prompt', 'Inter', sans-serif;
+            background-color: #f8fafc;
+        }
+        /* Custom Scrollbar สำหรับตารางและคอนเทนเนอร์ */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col">
+
+    <!-- Navbar / Header -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+            <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                
+                <!-- Title & Live Status -->
+                <div class="flex items-center gap-3">
+                    <div class="p-2.5 bg-indigo-600 text-white rounded-xl shadow-md shadow-indigo-200">
+                        <i data-lucide="bar-chart-2" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-2.5 flex-wrap">
+                            <h1 id="headerTitle" class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">ปริมาณจราจร (รายปี) M9</h1>
+                            <button type="button" id="liveBadge" onclick="fetchJSONPData(true)" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 active:scale-95 transition-all cursor-pointer" title="คลิกเพื่ออัปเดตข้อมูลจาก Google Sheets">
+                                <span id="statusDot" class="w-2 h-2 rounded-full bg-indigo-500 animate-pulse"></span>
+                                <i data-lucide="refresh-cw" id="refreshIcon" class="w-3 h-3"></i>
+                                <span id="statusText">กำลังเชื่อมต่อ...</span>
+                            </button>
+                        </div>
+                        <p class="text-xs sm:text-sm text-slate-500 mt-0.5" id="lastUpdated">กำลังสตรีมข้อมูลจาก Google Sheets...</p>
+                    </div>
+                </div>
+
+                <!-- Controls: เลือกปี, เลือก Sheet & ปุ่มแก้ไขข้อมูล -->
+                <div class="flex flex-wrap items-center gap-3">
+                    <!-- ตัวเลือกปี (Column B) -->
+                    <div class="relative flex-1 sm:flex-initial min-w-[180px]">
+                        <label for="yearSelector" class="sr-only">เลือกปี</label>
+                        <div class="relative">
+                            <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                                <i data-lucide="calendar" class="w-4 h-4"></i>
+                            </div>
+                            <select id="yearSelector" onchange="handleYearChange()" class="block w-full pl-9 pr-8 py-2.5 text-sm font-medium text-slate-700 bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-colors cursor-pointer">
+                                <option value="ALL">กำลังโหลดปี...</option>
+                            </select>
+                        </div>
+                    </div>
+                    <!-- ตัวเลือก Sheet (M9 / M81 / M6) -->
+                    <div class="relative flex-1 sm:flex-initial min-w-[170px]">
+                        <label for="sheetSelector" class="sr-only">เลือก Sheet</label>
+                        <div class="relative">
+                            <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                                <i data-lucide="layers" class="w-4 h-4"></i>
+                            </div>
+                            <select id="sheetSelector" onchange="handleSheetChange()" class="block w-full pl-9 pr-8 py-2.5 text-sm font-medium text-slate-700 bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-colors cursor-pointer">
+                                <option value="M9">สายทาง M9</option>
+                                <option value="M81">สายทาง M81</option>
+                                <option value="M6">สายทาง M6</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Edit Data Button (เปิด Google Sheet เพื่อแก้ไข) -->
+                    <button type="button" onclick="openGoogleSheetForEdit()" class="inline-flex items-center justify-center p-2.5 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 active:scale-95 transition-all shadow-xs shadow-emerald-200" title="แก้ไขข้อมูล" aria-label="แก้ไขข้อมูล">
+                        <i data-lucide="external-link" class="w-4 h-4"></i>
+                    </button>
+
+                    <!-- Export CSV Button (ดาวน์โหลดข้อมูลตามตัวกรองเป็น CSV) -->
+                    <button type="button" onclick="exportTableToCSV()" class="inline-flex items-center justify-center p-2.5 rounded-xl bg-slate-800 text-white hover:bg-slate-900 active:scale-95 transition-all shadow-xs" title="Export CSV" aria-label="Export CSV">
+                        <i data-lucide="download" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- Error / Warning Banner -->
+        <div id="alertBox" class="hidden bg-amber-50 border-l-4 border-amber-500 p-4 rounded-xl shadow-xs transition-all">
+            <div class="flex items-start justify-between gap-3">
+                <div class="flex items-start gap-3">
+                    <i data-lucide="alert-triangle" class="w-5 h-5 text-amber-600 mt-0.5 flex-shrink-0"></i>
+                    <div>
+                        <h3 class="text-sm font-semibold text-amber-800" id="alertTitle">แจ้งเตือนการเชื่อมต่อ</h3>
+                        <p class="text-sm text-amber-700 mt-1" id="alertMessage"></p>
+                    </div>
+                </div>
+                <button type="button" onclick="hideAlert()" class="text-amber-500 hover:text-amber-700 p-1">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Loading Skeleton -->
+        <div id="loadingState" class="py-20 flex flex-col items-center justify-center text-center">
+            <div class="w-12 h-12 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin mb-4"></div>
+            <p class="text-slate-600 font-medium" id="loadingText">กำลังสตรีมข้อมูลผ่าน JSONP จาก Sheet M9...</p>
+            <p class="text-xs text-slate-400 mt-1">กำลังเชื่อมต่อ Google Sheets API (หากเครือข่ายบล็อก ระบบจะใช้ข้อมูลตัวอย่างอัตโนมัติ)</p>
+        </div>
+
+        <!-- Dashboard Content (แสดงเมื่อโหลดข้อมูลสำเร็จ) -->
+        <div id="dashboardContent" class="hidden space-y-6">
+            
+            <!-- KPI Cards Grid -->
+            <div id="kpiContainer" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <!-- การ์ดสรุปผลจะถูกสร้างอัตโนมัติด้วย JS -->
+            </div>
+
+            <!-- Charts Section -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <!-- กราฟหลัก (เส้น / แท่ง) -->
+                <div class="lg:col-span-2 bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-xs flex flex-col">
+                    <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                        <div>
+                            <h2 class="text-base sm:text-lg font-bold text-slate-800" id="mainChartTitle">เปรียบเทียบ MTC และ M-Flow</h2>
+                            <p class="text-xs text-slate-500" id="mainChartSubtitle">แกน X: เดือน (Column C)</p>
+                        </div>
+                        
+                        <!-- ปุ่มสลับประเภทกราฟ: แท่ง / เส้น / แท่งต่อกัน -->
+                        <div class="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+                            <button type="button" id="btnLineChart" onclick="setChartType('line')" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 transition-all cursor-pointer">
+                                <i data-lucide="trending-up" class="w-4 h-4"></i>
+                                <span>กราฟเส้น</span>
+                            </button>
+                            <button type="button" id="btnBarChart" onclick="setChartType('bar')" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg bg-white text-indigo-600 shadow-xs transition-all cursor-pointer">
+                                <i data-lucide="bar-chart-3" class="w-4 h-4"></i>
+                                <span>กราฟแท่ง</span>
+                            </button>
+                            <button type="button" id="btnStackedBarChart" onclick="setChartType('stackedBar')" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 transition-all cursor-pointer">
+                                <i data-lucide="layers" class="w-4 h-4"></i>
+                                <span>กราฟแท่งต่อกัน</span>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="relative flex-1 min-h-[300px] w-full">
+                        <canvas id="mainChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- กราฟสัดส่วน MTC vs M-Flow -->
+                <div class="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-xs flex flex-col">
+                    <div class="mb-4">
+                        <h2 class="text-base sm:text-lg font-bold text-slate-800">สัดส่วนตามช่องทาง</h2>
+                        <p class="text-xs text-slate-500" id="doughnutSubtitle">เปรียบเทียบสัดส่วนรวมตามตัวกรอง</p>
+                    </div>
+                    <div class="relative flex-1 min-h-[260px] flex items-center justify-center">
+                        <canvas id="doughnutChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Yearly Comparison Stacked Bar Chart Section -->
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                <div class="p-5 sm:p-6 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <h2 class="text-base sm:text-lg font-bold text-slate-800">กราฟแสดงเปรียบเทียบปริมาณจราจรของแต่ละปี</h2>
+                        <p class="text-xs text-slate-500 mt-0.5" id="yearlyChartSubtitle">แยกแสดงแต่ละเดือน มกราคม - ธันวาคม</p>
+                    </div>
+
+                    <button type="button" id="toggleYearlyChartBtn" onclick="toggleYearlyChartVisibility()" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer">
+                        <i data-lucide="chevron-down" id="toggleYearlyChartIcon" class="w-4 h-4 transition-transform duration-200"></i>
+                        <span id="toggleYearlyChartText">แสดงกราฟเปรียบเทียบรายปี</span>
+                    </button>
+                </div>
+
+                <div id="yearlyChartBody" class="hidden px-5 sm:px-6 pb-5 sm:pb-6 pt-2 border-t border-slate-100 space-y-4">
+                    <!-- Year Checkboxes Bar -->
+                    <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200/80">
+                        <div class="flex flex-wrap items-center gap-2" id="yearCheckboxesContainer">
+                            <!-- Checkboxes ปีสร้างอัตโนมัติด้วย JS -->
+                        </div>
+                        <span class="text-xs text-slate-400">เลือกปีที่ต้องการแสดงผล</span>
+                    </div>
+
+                    <div class="relative min-h-[320px] w-full">
+                        <canvas id="yearlyStackedChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-white border-t border-slate-200 py-4 mt-8">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 gap-2">
+            <p>เชื่อมต่อผ่าน Google Visualization JSONP Live Stream API (พร้อมระบบ Graceful Fallback)</p>
+            <p>Spreadsheet ID: <span class="font-mono text-slate-500">1a1OqbcdwaIAPoBmqFhPBqSobUmYxi8WFutRPjStwLF4</span> | Sheet: <span id="footerSheetName" class="font-semibold text-slate-600">M9</span></p>
+        </div>
+    </footer>
+
+    <!-- Password Modal สำหรับยืนยันตัวตนก่อนเปิด Google Sheet -->
+    <div id="passwordModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs" role="dialog" aria-modal="true" aria-labelledby="passwordModalTitle">
+        <div class="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-xl p-6 space-y-4">
+            <div class="flex items-start justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <div class="p-2.5 rounded-xl bg-emerald-50 text-emerald-600">
+                        <i data-lucide="lock" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 id="passwordModalTitle" class="text-base font-bold text-slate-800">ยืนยันรหัสผ่าน</h3>
+                        <p class="text-xs text-slate-500 mt-0.5">กรุณาใส่รหัสผ่านเพื่อเปิดหน้าแก้ไขข้อมูล</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closePasswordModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors" aria-label="ปิดหน้าต่าง">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <form id="passwordForm" onsubmit="verifyEditPassword(event)" class="space-y-3">
+                <div>
+                    <label for="editPasswordInput" class="block text-xs font-medium text-slate-700 mb-1">รหัสผ่าน</label>
+                    <input type="password" id="editPasswordInput" autocomplete="current-password" placeholder="กรอกรหัสผ่าน..." class="block w-full px-3.5 py-2.5 text-sm text-slate-800 bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 focus:bg-white transition-all">
+                    <p id="passwordErrorMsg" class="hidden text-xs text-red-600 font-medium mt-1.5">รหัสผ่านไม่ถูกต้อง กรุณาลองใหมีกครั้ง</p>
+                </div>
+
+                <div class="flex items-center justify-end gap-2 pt-1">
+                    <button type="button" onclick="closePasswordModal()" class="px-4 py-2 text-xs sm:text-sm font-medium rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors cursor-pointer">
+                        ยกเลิก
+                    </button>
+                    <button type="submit" class="px-4 py-2 text-xs sm:text-sm font-medium rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 active:scale-95 transition-all shadow-xs cursor-pointer">
+                        ยืนยัน
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. การตั้งค่าพื้นฐาน (Configuration)
+        // ==========================================
+        const SPREADSHEET_ID = '1a1OqbcdwaIAPoBmqFhPBqSobUmYxi8WFutRPjStwLF4';
+        const EDIT_ACCESS_PASSCODE = '15022565';
+        let currentSheetName = 'M9';
+        let isUsingFallbackData = false;
+
+        // ตัวแปรเก็บสถานะของแอปพลิเคชัน
+        let rawHeaders = [];
+        let allRows = [];
+        let filteredRows = [];
+        
+        // ฟังก์ชันตรวจสอบว่าเป็น Sheet M9 หรือไม่
+        function isM9Sheet() {
+            return currentSheetName.toUpperCase() === 'M9';
+        }
+
+        // กำหนด Index ของคอลัมน์ตามโครงสร้าง Sheet
+        const COL_YEAR = 1;    // Column B: ปี
+        const COL_MONTH = 2;   // Column C: เดือน
+        
+        function findColIndexByKeywords(keywords, fallbackIdx) {
+            const idx = rawHeaders.findIndex(h => {
+                const lower = String(h || '').toLowerCase().replace(/\s+/g, '');
+                return keywords.some(k => lower.includes(k));
+            });
+            return idx !== -1 ? idx : fallbackIdx;
+        }
+
+        function getColMTC() {
+            return findColIndexByKeywords(['mtc'], 4);
+        }
+        function getColETC() {
+            return findColIndexByKeywords(['etc'], 5);
+        }
+        function getColMFlow() {
+            return findColIndexByKeywords(['m-flow', 'mflow'], isM9Sheet() ? 6 : 5);
+        }
+
+        function getColMonthlyTotal() {
+            const totalIdx = rawHeaders.findIndex(h => {
+                const str = String(h || '').trim().toLowerCase();
+                return str.includes('รวม') || str.includes('total');
+            });
+            if (totalIdx !== -1) return totalIdx;
+            return isM9Sheet() ? 6 : 5;
+        }
+        
+        let selectedYear = '';
+        let currentChartType = 'bar'; // ค่าตั้งต้นเป็นกราฟแท่ง
+        let isYearlyChartOpen = false; // ค่าตั้งต้น: ซ่อนกราฟเปรียบเทียบรายปี
+        let availableYears = [];
+        let checkedYears = new Set();
+
+        // อินสแตนซ์ของกราฟ Chart.js
+        let mainChartInstance = null;
+        let doughnutChartInstance = null;
+        let yearlyStackedChartInstance = null;
+
+        // ==========================================
+        // Mock Sample Data Generator (Fallback เมื่อ JSONP โดนบล็อกใน Sandbox)
+        // ==========================================
+        function getMockSheetTable(sheetName) {
+            const isM9 = sheetName.toUpperCase() === 'M9';
+            const years = ['2565', '2566', '2567', '2568'];
+            const months = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+            
+            const cols = isM9 ? [
+                { label: 'ลำดับ' },
+                { label: 'ปี' },
+                { label: 'เดือน' },
+                { label: 'วันที่' },
+                { label: 'MTC (คัน)' },
+                { label: 'ETC (คัน)' },
+                { label: 'M-Flow (คัน)' },
+                { label: 'รวมทั้งหมด (คัน)' }
+            ] : [
+                { label: 'ลำดับ' },
+                { label: 'ปี' },
+                { label: 'เดือน' },
+                { label: 'วันที่' },
+                { label: 'MTC (คัน)' },
+                { label: 'M-Flow (คัน)' },
+                { label: 'รวมทั้งหมด (คัน)' }
+            ];
+
+            let rows = [];
+            let id = 1;
+
+            years.forEach((yr, yIdx) => {
+                const yearFactor = 1 + (yIdx * 0.05);
+                months.forEach((m, mIdx) => {
+                    const wave = 1 + Math.sin((mIdx / 12) * Math.PI * 2) * 0.12;
+                    let baseMTC = isM9 ? 1850000 : (sheetName === 'M81' ? 820000 : 410000);
+                    let baseETC = isM9 ? 650000 : 0;
+                    let baseMFlow = isM9 ? 2450000 : (sheetName === 'M81' ? 1250000 : 680000);
+
+                    let mtc = Math.round(baseMTC * yearFactor * wave + (mIdx * 1200));
+                    let etc = isM9 ? Math.round(baseETC * yearFactor * wave - (mIdx * 800)) : 0;
+                    let mflow = Math.round(baseMFlow * yearFactor * wave + (mIdx * 3500));
+                    let total = mtc + etc + mflow;
+
+                    if (isM9) {
+                        rows.push({
+                            c: [
+                                { v: id, f: String(id) },
+                                { v: yr, f: yr },
+                                { v: m, f: m },
+                                { v: `01/${mIdx + 1}/${yr}`, f: `01/${mIdx + 1}/${yr}` },
+                                { v: mtc, f: mtc.toLocaleString('th-TH') },
+                                { v: etc, f: etc.toLocaleString('th-TH') },
+                                { v: mflow, f: mflow.toLocaleString('th-TH') },
+                                { v: total, f: total.toLocaleString('th-TH') }
+                            ]
+                        });
+                    } else {
+                        rows.push({
+                            c: [
+                                { v: id, f: String(id) },
+                                { v: yr, f: yr },
+                                { v: m, f: m },
+                                { v: `01/${mIdx + 1}/${yr}`, f: `01/${mIdx + 1}/${yr}` },
+                                { v: mtc, f: mtc.toLocaleString('th-TH') },
+                                { v: mflow, f: mflow.toLocaleString('th-TH') },
+                                { v: total, f: total.toLocaleString('th-TH') }
+                            ]
+                        });
+                    }
+                    id++;
+                });
+            });
+
+            return { cols, rows };
+        }
+
+        // ==========================================
+        // 2. เทคนิค JSONP ดึงข้อมูลจาก Google Sheets พร้อม Fallback
+        // ==========================================
+        function handleSheetChange() {
+            currentSheetName = document.getElementById('sheetSelector').value;
+            
+            document.title = `Dashboard ปริมาณจราจรรายปี (${currentSheetName})`;
+            document.getElementById('headerTitle').textContent = `ปริมาณจราจร (รายปี) ${currentSheetName}`;
+            document.getElementById('footerSheetName').textContent = currentSheetName;
+            document.getElementById('loadingText').textContent = `กำลังสตรีมข้อมูลผ่าน JSONP จาก Sheet ${currentSheetName}...`;
+            
+            document.getElementById('dashboardContent').classList.add('hidden');
+            document.getElementById('loadingState').classList.remove('hidden');
+            
+            fetchJSONPData(true);
+        }
+
+        function updateStatusBadge(isLive, labelText) {
+            const statusDot = document.getElementById('statusDot');
+            const statusText = document.getElementById('statusText');
+            if (isLive) {
+                statusDot.className = 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse';
+                statusText.textContent = labelText || 'Live JSONP Stream';
+            } else {
+                statusDot.className = 'w-2 h-2 rounded-full bg-amber-500';
+                statusText.textContent = labelText || 'ข้อมูลตัวอย่าง (Fallback)';
+            }
+        }
+
+        function fetchJSONPData(isManual = false) {
+            const refreshIcon = document.getElementById('refreshIcon');
+            if (refreshIcon) refreshIcon.classList.add('animate-spin');
+
+            const oldScript = document.getElementById('gviz-jsonp-script');
+            if (oldScript) oldScript.remove();
+
+            const callbackName = 'gvizCallback_' + Date.now();
+            const targetSheet = currentSheetName;
+            let timeoutId = null;
+
+            // ตั้งเวลาถ้ารอ Live JSONP เกิน 3 วินาที ให้ตัดไปใช้ Fallback Mock Data ทันที
+            timeoutId = setTimeout(() => {
+                if (window[callbackName]) {
+                    delete window[callbackName];
+                    console.warn('JSONP request timed out, switching to fallback sample data.');
+                    isUsingFallbackData = true;
+                    if (refreshIcon) refreshIcon.classList.remove('animate-spin');
+                    updateStatusBadge(false, 'ข้อมูลตัวอย่าง (Offline)');
+                    
+                    const mockTable = getMockSheetTable(targetSheet);
+                    processSheetData(mockTable);
+                    
+                    const now = new Date();
+                    document.getElementById('lastUpdated').textContent = `สายทาง ${targetSheet} | โหมดข้อมูลตัวอย่าง ณ เวลา ${now.toLocaleTimeString('th-TH')} น.`;
+                    showAlert('ใช้ข้อมูลตัวอย่างสำหรับแสดงผล', 'ไม่สามารถเชื่อมต่อ live Google Sheet API ในสภาพแวดล้อมนี้ได้ ระบบจึงแสดงผลด้วยข้อมูลตัวอย่าง');
+                }
+            }, 3000);
+
+            window[callbackName] = function(response) {
+                if (timeoutId) clearTimeout(timeoutId);
+                try {
+                    if (refreshIcon) refreshIcon.classList.remove('animate-spin');
+                    if (targetSheet !== currentSheetName) return;
+                    
+                    if (!response || response.status === 'error') {
+                        throw new Error(response?.errors?.[0]?.detailed_message || 'ไม่สามารถดึงข้อมูลสดได้');
+                    }
+
+                    isUsingFallbackData = false;
+                    hideAlert();
+                    updateStatusBadge(true, 'Live JSONP Ready');
+                    processSheetData(response.table);
+                    
+                    const now = new Date();
+                    document.getElementById('lastUpdated').textContent = `สายทาง ${targetSheet} | อัปเดตสดล่าสุดเมื่อ: ${now.toLocaleTimeString('th-TH')} น.`;
+                } catch (err) {
+                    console.warn('JSONP error, using fallback mock data:', err);
+                    isUsingFallbackData = true;
+                    updateStatusBadge(false, 'ข้อมูลตัวอย่าง (Fallback)');
+                    const mockTable = getMockSheetTable(targetSheet);
+                    processSheetData(mockTable);
+                    showAlert('โหมดข้อมูลตัวอย่าง', 'เกิดข้อผิดพลาดในการโหลดข้อมูลจาก Google Sheet ระบบได้สลับมาใช้ข้อมูลตัวอย่างเพื่อความต่อเนื่อง');
+                } finally {
+                    delete window[callbackName];
+                }
+            };
+
+            const url = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?sheet=${encodeURIComponent(targetSheet)}&tqx=out:json;responseHandler:${callbackName}&_=${Date.now()}`;
+
+            const script = document.createElement('script');
+            script.id = 'gviz-jsonp-script';
+            script.src = url;
+            script.onerror = function() {
+                if (timeoutId) clearTimeout(timeoutId);
+                if (refreshIcon) refreshIcon.classList.remove('animate-spin');
+                delete window[callbackName];
+                isUsingFallbackData = true;
+                updateStatusBadge(false, 'ข้อมูลตัวอย่าง (Fallback)');
+                const mockTable = getMockSheetTable(targetSheet);
+                processSheetData(mockTable);
+                showAlert('โหมดข้อมูลตัวอย่าง', 'เนื่องจากข้อจำกัดการเชื่อมต่อภายนอก ระบบกำลังแสดงผลตัวอย่างของ ' + targetSheet);
+            };
+
+            document.body.appendChild(script);
+        }
+
+        // ==========================================
+        // 3. การประมวลผลและวิเคราะห์โครงสร้างข้อมูล
+        // ==========================================
+        function processSheetData(table) {
+            if (!table || !table.cols || !table.rows) return;
+
+            let cols = table.cols.map((col, idx) => col.label ? col.label.trim() : `คอลัมน์ ${idx + 1}`);
+            let rowsData = table.rows;
+
+            const hasLabels = table.cols.some(c => c.label && c.label.trim() !== '');
+            if (!hasLabels && rowsData.length > 0) {
+                cols = rowsData[0].c.map((cell, idx) => (cell && cell.v !== null) ? String(cell.v).trim() : `คอลัมน์ ${idx + 1}`);
+                rowsData = rowsData.slice(1);
+            }
+
+            rawHeaders = cols;
+
+            allRows = rowsData.map(row => {
+                return rawHeaders.map((_, colIdx) => {
+                    const cell = row.c ? row.c[colIdx] : null;
+                    if (!cell || cell.v === null || cell.v === undefined) {
+                        return { raw: '', formatted: '-', num: 0, isNum: false };
+                    }
+                    
+                    if (typeof cell.v === 'string' && cell.v.startsWith('Date(')) {
+                        const formattedDate = cell.f || cell.v;
+                        return { raw: formattedDate, formatted: formattedDate, num: 0, isNum: false, isDate: true };
+                    }
+
+                    const isNumber = typeof cell.v === 'number';
+                    return {
+                        raw: cell.v,
+                        formatted: cell.f ? cell.f : (isNumber ? cell.v.toLocaleString('th-TH') : String(cell.v)),
+                        num: isNumber ? cell.v : parseFloat(String(cell.v).replace(/,/g, '')) || 0,
+                        isNum: isNumber || (!isNaN(parseFloat(String(cell.v).replace(/,/g, ''))) && isFinite(String(cell.v).replace(/,/g, '')))
+                    };
+                });
+            }).filter(row => row.some(cell => cell.raw !== ''));
+
+            if (allRows.length === 0) {
+                document.getElementById('loadingState').classList.add('hidden');
+                showAlert(`ไม่พบข้อมูลใน Sheet ${currentSheetName}`, 'ตารางไม่มีข้อมูล หรือข้อมูลยังไม่ได้ถูกบันทึก');
+                return;
+            }
+
+            populateYearDropdown();
+
+            document.getElementById('loadingState').classList.add('hidden');
+            document.getElementById('dashboardContent').classList.remove('hidden');
+
+            applyFilters();
+        }
+
+        function getRawYearValue(row) {
+            const rawVal = row[COL_YEAR]?.formatted !== '-' ? String(row[COL_YEAR]?.formatted || '').trim() : '';
+            return rawVal.replace(/^ปี\s*/, '').trim();
+        }
+
+        function formatYearDisplay(yearVal) {
+            if (!yearVal) return 'ไม่ระบุปี';
+            return yearVal.startsWith('ปี') ? yearVal : `ปี ${yearVal}`;
+        }
+
+        function getMonthLabelX(row) {
+            const m = row[COL_MONTH]?.formatted !== '-' ? String(row[COL_MONTH]?.formatted || '').trim() : '';
+            return m || 'ไม่ระบุเดือน';
+        }
+
+        // ==========================================
+        // 4. ระบบตัวกรองรายปีและการควบคุม UI
+        // ==========================================
+        function populateYearDropdown() {
+            const yearSelector = document.getElementById('yearSelector');
+            const yearsSet = new Set();
+            const isM6 = currentSheetName.toUpperCase() === 'M6';
+
+            allRows.forEach(row => {
+                const yVal = getRawYearValue(row);
+                if (yVal) yearsSet.add(yVal);
+            });
+
+            const currentThaiYearStr = String(new Date().getFullYear() + 543);
+
+            if (!isM6 && !yearsSet.has(currentThaiYearStr)) {
+                yearsSet.add(currentThaiYearStr);
+            }
+
+            const uniqueYears = Array.from(yearsSet).sort();
+            availableYears = uniqueYears;
+            checkedYears = new Set(uniqueYears);
+
+            yearSelector.innerHTML = '';
+            uniqueYears.forEach(year => {
+                const opt = document.createElement('option');
+                opt.value = year;
+                opt.textContent = formatYearDisplay(year);
+                yearSelector.appendChild(opt);
+            });
+
+            if (uniqueYears.includes(currentThaiYearStr)) {
+                selectedYear = currentThaiYearStr;
+            } else if (uniqueYears.length > 0) {
+                selectedYear = uniqueYears[uniqueYears.length - 1];
+            } else {
+                selectedYear = '';
+            }
+            yearSelector.value = selectedYear;
+
+            renderYearCheckboxes();
+        }
+
+        function toggleYearlyChartVisibility() {
+            isYearlyChartOpen = !isYearlyChartOpen;
+            const body = document.getElementById('yearlyChartBody');
+            const icon = document.getElementById('toggleYearlyChartIcon');
+            const text = document.getElementById('toggleYearlyChartText');
+
+            if (isYearlyChartOpen) {
+                body.classList.remove('hidden');
+                icon.style.transform = 'rotate(180deg)';
+                text.textContent = 'ซ่อนกราฟเปรียบเทียบรายปี';
+                renderYearlyStackedChart();
+            } else {
+                body.classList.add('hidden');
+                icon.style.transform = 'rotate(0deg)';
+                text.textContent = 'แสดงกราฟเปรียบเทียบรายปี';
+            }
+        }
+
+        function renderYearCheckboxes() {
+            const container = document.getElementById('yearCheckboxesContainer');
+            if (!container) return;
+
+            if (!availableYears || availableYears.length === 0) {
+                container.innerHTML = '<span class="text-xs text-slate-400">ไม่พบข้อมูลปี</span>';
+                return;
+            }
+
+            container.innerHTML = availableYears.map(year => {
+                const isChecked = checkedYears.has(year);
+                const safeId = `yearCb_${year.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+                return `
+                    <label for="${safeId}" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white border ${isChecked ? 'border-indigo-300 text-indigo-700 shadow-2xs' : 'border-slate-200 text-slate-500'} text-xs sm:text-sm font-medium cursor-pointer select-none transition-all hover:border-indigo-400">
+                        <input type="checkbox" id="${safeId}" ${isChecked ? 'checked' : ''} onchange="handleYearCheckboxChange('${String(year).replace(/'/g, "\\'")}', this.checked)" class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300 cursor-pointer">
+                        <span>${formatYearDisplay(year)}</span>
+                    </label>
+                `;
+            }).join('');
+        }
+
+        function handleYearCheckboxChange(year, isChecked) {
+            if (isChecked) {
+                checkedYears.add(year);
+            } else {
+                checkedYears.delete(year);
+            }
+            renderYearCheckboxes();
+            if (isYearlyChartOpen) {
+                renderYearlyStackedChart();
+            }
+        }
+
+        function handleYearChange() {
+            selectedYear = document.getElementById('yearSelector').value;
+            applyFilters();
+        }
+
+        function openGoogleSheetForEdit() {
+            const modal = document.getElementById('passwordModal');
+            const input = document.getElementById('editPasswordInput');
+            const errorMsg = document.getElementById('passwordErrorMsg');
+
+            if (errorMsg) errorMsg.classList.add('hidden');
+            if (input) {
+                input.value = '';
+                input.classList.remove('border-red-500', 'focus:ring-red-500');
+                input.classList.add('border-slate-300', 'focus:ring-emerald-500');
+            }
+            if (modal) {
+                modal.classList.remove('hidden');
+                setTimeout(() => input && input.focus(), 50);
+            }
+        }
+
+        function closePasswordModal() {
+            const modal = document.getElementById('passwordModal');
+            const input = document.getElementById('editPasswordInput');
+            const errorMsg = document.getElementById('passwordErrorMsg');
+
+            if (errorMsg) errorMsg.classList.add('hidden');
+            if (input) input.value = '';
+            if (modal) modal.classList.add('hidden');
+        }
+
+        function verifyEditPassword(event) {
+            if (event) event.preventDefault();
+
+            const input = document.getElementById('editPasswordInput');
+            const errorMsg = document.getElementById('passwordErrorMsg');
+            const enteredCode = (input ? input.value : '').trim();
+
+            if (enteredCode === EDIT_ACCESS_PASSCODE) {
+                closePasswordModal();
+                const editUrl = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/edit`;
+                window.open(editUrl, '_blank', 'noopener,noreferrer');
+            } else {
+                if (errorMsg) errorMsg.classList.remove('hidden');
+                if (input) {
+                    input.classList.remove('border-slate-300', 'focus:ring-emerald-500');
+                    input.classList.add('border-red-500', 'focus:ring-red-500');
+                    input.focus();
+                    input.select();
+                }
+            }
+        }
+
+        function exportTableToCSV() {
+            try {
+                if (!filteredRows || filteredRows.length === 0) {
+                    showAlert('ไม่มีข้อมูลสำหรับ Export', 'ไม่พบข้อมูลตามตัวกรองที่เลือกในขณะนี้');
+                    return;
+                }
+
+                const isM9 = isM9Sheet();
+                const idxMTC = getColMTC();
+                const idxETC = getColETC();
+                const idxMFlow = getColMFlow();
+
+                const mtcName = rawHeaders[idxMTC] || 'MTC';
+                const etcName = rawHeaders[idxETC] || 'ETC';
+                const mflowName = rawHeaders[idxMFlow] || 'M-Flow';
+
+                const headers = isM9
+                    ? ['#', 'ปี', 'เดือน', mtcName, etcName, mflowName, 'รวมทั้งหมด']
+                    : ['#', 'ปี', 'เดือน', mtcName, mflowName, 'รวมทั้งหมด'];
+
+                const escapeCSV = (val) => {
+                    const str = String(val ?? '');
+                    if (/[",\n\r]/.test(str)) {
+                        return `"${str.replace(/"/g, '""')}"`;
+                    }
+                    return str;
+                };
+
+                const csvLines = [headers.map(escapeCSV).join(',')];
+
+                filteredRows.forEach((row, idx) => {
+                    const yearLabel = formatYearDisplay(getRawYearValue(row));
+                    const monthLabel = getMonthLabelX(row);
+                    const mtcVal = row[idxMTC]?.num || 0;
+                    const etcVal = isM9 ? (row[idxETC]?.num || 0) : 0;
+                    const mflowVal = row[idxMFlow]?.num || 0;
+                    const rowTotal = mtcVal + etcVal + mflowVal;
+
+                    const rowCols = isM9
+                        ? [idx + 1, yearLabel, monthLabel, mtcVal, etcVal, mflowVal, rowTotal]
+                        : [idx + 1, yearLabel, monthLabel, mtcVal, mflowVal, rowTotal];
+
+                    csvLines.push(rowCols.map(escapeCSV).join(','));
+                });
+
+                const blob = new Blob(['\uFEFF' + csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                const yearSlug = (selectedYear || 'ALL').replace(/\s+/g, '_');
+                link.href = url;
+                link.download = `traffic_${currentSheetName}_${yearSlug}.csv`;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                URL.revokeObjectURL(url);
+            } catch (err) {
+                console.error('Error exporting CSV:', err);
+                showAlert('ไม่สามารถส่งออกไฟล์ CSV ได้', err.message);
+            }
+        }
+
+        function applyFilters() {
+            filteredRows = allRows.filter(row => {
+                return !selectedYear || (getRawYearValue(row) === selectedYear);
+            });
+
+            updateKPICards();
+            renderCharts();
+            if (isYearlyChartOpen) {
+                renderYearlyStackedChart();
+            }
+        }
+
+        // สลับประเภทกราฟหลัก (เส้น / แท่ง / แท่งต่อกัน)
+        function setChartType(type) {
+            if (currentChartType === type) return;
+            currentChartType = type;
+
+            const btnLine = document.getElementById('btnLineChart');
+            const btnBar = document.getElementById('btnBarChart');
+            const btnStackedBar = document.getElementById('btnStackedBarChart');
+
+            const activeClass = 'inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg bg-white text-indigo-600 shadow-xs transition-all cursor-pointer';
+            const inactiveClass = 'inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 transition-all cursor-pointer';
+
+            if (btnLine) btnLine.className = type === 'line' ? activeClass : inactiveClass;
+            if (btnBar) btnBar.className = type === 'bar' ? activeClass : inactiveClass;
+            if (btnStackedBar) btnStackedBar.className = type === 'stackedBar' ? activeClass : inactiveClass;
+
+            renderCharts();
+        }
+
+        // ==========================================
+        // 5. การอัปเดต KPI Cards และกราฟ
+        // ==========================================
+        function updateKPICards() {
+            const container = document.getElementById('kpiContainer');
+            container.innerHTML = '';
+
+            const isM9 = isM9Sheet();
+            const idxMTC = getColMTC();
+            const idxETC = getColETC();
+            const idxMFlow = getColMFlow();
+
+            container.className = isM9 
+                ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4' 
+                : 'grid grid-cols-1 sm:grid-cols-3 gap-4';
+
+            const sumMTC = filteredRows.reduce((acc, row) => acc + (row[idxMTC]?.num || 0), 0);
+            const sumETC = isM9 ? filteredRows.reduce((acc, row) => acc + (row[idxETC]?.num || 0), 0) : 0;
+            const sumMFlow = filteredRows.reduce((acc, row) => acc + (row[idxMFlow]?.num || 0), 0);
+            
+            const totalAll = sumMTC + sumETC + sumMFlow;
+            
+            const pctMTC = totalAll > 0 ? ((sumMTC / totalAll) * 100).toFixed(2) : '0.00';
+            const pctETC = totalAll > 0 ? ((sumETC / totalAll) * 100).toFixed(2) : '0.00';
+            const pctMFlow = totalAll > 0 ? ((sumMFlow / totalAll) * 100).toFixed(2) : '0.00';
+
+            const mtcName = rawHeaders[idxMTC] || 'MTC';
+            const etcName = rawHeaders[idxETC] || 'ETC';
+            const mflowName = rawHeaders[idxMFlow] || 'M-Flow';
+
+            let cardsHTML = `
+                <!-- Card 1: MTC (สีแดง) -->
+                <div class="bg-white p-5 rounded-2xl border-l-4 border-l-red-500 border border-slate-200 shadow-xs hover:shadow-md transition-shadow">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs sm:text-sm font-semibold text-red-600">${mtcName}</span>
+                        <div class="p-2 rounded-xl bg-red-50 text-red-600">
+                            <i data-lucide="car" class="w-4 h-4"></i>
+                        </div>
+                    </div>
+                    <div class="mt-3 flex items-baseline gap-2">
+                        <span class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">${sumMTC.toLocaleString('th-TH')}</span>
+                    </div>
+                    <p class="text-xs text-red-500 font-medium mt-1.5">คิดเป็น ${pctMTC}% ของทั้งหมด</p>
+                </div>
+            `;
+
+            if (isM9) {
+                cardsHTML += `
+                    <!-- Card 2: ETC (สีเหลือง) เฉพาะ M9 -->
+                    <div class="bg-white p-5 rounded-2xl border-l-4 border-l-amber-500 border border-slate-200 shadow-xs hover:shadow-md transition-shadow">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs sm:text-sm font-semibold text-amber-600">${etcName}</span>
+                            <div class="p-2 rounded-xl bg-amber-50 text-amber-600">
+                                <i data-lucide="tag" class="w-4 h-4"></i>
+                            </div>
+                        </div>
+                        <div class="mt-3 flex items-baseline gap-2">
+                            <span class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">${sumETC.toLocaleString('th-TH')}</span>
+                        </div>
+                        <p class="text-xs text-amber-600 font-medium mt-1.5">คิดเป็น ${pctETC}% ของทั้งหมด</p>
+                    </div>
+                `;
+            }
+
+            cardsHTML += `
+                <!-- Card 3: M-Flow (สีน้ำเงิน) -->
+                <div class="bg-white p-5 rounded-2xl border-l-4 border-l-blue-600 border border-slate-200 shadow-xs hover:shadow-md transition-shadow">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs sm:text-sm font-semibold text-blue-600">${mflowName}</span>
+                        <div class="p-2 rounded-xl bg-blue-50 text-blue-600">
+                            <i data-lucide="zap" class="w-4 h-4"></i>
+                        </div>
+                    </div>
+                    <div class="mt-3 flex items-baseline gap-2">
+                        <span class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">${sumMFlow.toLocaleString('th-TH')}</span>
+                    </div>
+                    <p class="text-xs text-blue-600 font-medium mt-1.5">คิดเป็น ${pctMFlow}% ของทั้งหมด</p>
+                </div>
+
+                <!-- Card 4: ยอดรวมทั้งหมด -->
+                <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs hover:shadow-md transition-shadow">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs sm:text-sm font-medium text-slate-500">ยอดรวมทุกช่องทาง</span>
+                        <div class="p-2 rounded-xl bg-slate-100 text-slate-600">
+                            <i data-lucide="layers" class="w-4 h-4"></i>
+                        </div>
+                    </div>
+                    <div class="mt-3 flex items-baseline gap-2">
+                        <span class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">${totalAll.toLocaleString('th-TH')}</span>
+                    </div>
+                    <p class="text-xs text-slate-400 mt-1.5">${selectedYear ? `ประจำ${formatYearDisplay(selectedYear)}` : 'รวมทุกปี'}</p>
+                </div>
+            `;
+
+            container.innerHTML = cardsHTML;
+            lucide.createIcons();
+        }
+
+        function renderCharts() {
+            const isM9 = isM9Sheet();
+            const idxMTC = getColMTC();
+            const idxETC = getColETC();
+            const idxMFlow = getColMFlow();
+
+            const monthMap = new Map();
+
+            filteredRows.forEach(row => {
+                const monthLabel = getMonthLabelX(row);
+                if (!monthMap.has(monthLabel)) {
+                    monthMap.set(monthLabel, { mtc: 0, etc: 0, mflow: 0 });
+                }
+                const entry = monthMap.get(monthLabel);
+                entry.mtc += (row[idxMTC]?.num || 0);
+                if (isM9) entry.etc += (row[idxETC]?.num || 0);
+                entry.mflow += (row[idxMFlow]?.num || 0);
+            });
+
+            const labels = Array.from(monthMap.keys());
+            const mtcValues = Array.from(monthMap.values()).map(v => v.mtc);
+            const etcValues = Array.from(monthMap.values()).map(v => v.etc);
+            const mflowValues = Array.from(monthMap.values()).map(v => v.mflow);
+
+            const mtcName = rawHeaders[idxMTC] || 'MTC';
+            const etcName = rawHeaders[idxETC] || 'ETC';
+            const mflowName = rawHeaders[idxMFlow] || 'M-Flow';
+
+            const yearSubtitle = selectedYear ? `ประจำ${formatYearDisplay(selectedYear)}` : 'แสดงรวมทุกปี';
+
+            // อัปเดตหัวข้อกราฟ
+            if (isM9) {
+                document.getElementById('mainChartTitle').textContent = `สายทาง M9 ${mtcName} vs ${etcName} vs ${mflowName}`;
+            } else {
+                document.getElementById('mainChartTitle').textContent = `สายทาง ${currentSheetName} ${mtcName} vs ${mflowName}`;
+            }
+            document.getElementById('mainChartSubtitle').textContent = yearSubtitle;
+            document.getElementById('doughnutSubtitle').textContent = `สายทาง ${currentSheetName} | ${yearSubtitle}`;
+
+            // 1. Main Chart (กราฟเส้น / กราฟแท่ง / กราฟแท่งต่อกัน)
+            const ctxMain = document.getElementById('mainChart').getContext('2d');
+            if (mainChartInstance) mainChartInstance.destroy();
+
+            const isLine = currentChartType === 'line';
+            const isStacked = currentChartType === 'stackedBar';
+            const chartTypeToUse = isLine ? 'line' : 'bar';
+
+            // ลำดับการ Stack: ล่างสุด = MTC -> กลาง = ETC (ถ้ามี) -> บนสุด = M-Flow
+            let datasets = [
+                {
+                    label: mtcName,
+                    data: mtcValues,
+                    borderColor: '#ef4444',
+                    backgroundColor: isLine ? 'rgba(239, 68, 68, 0.12)' : 'rgba(239, 68, 68, 0.85)',
+                    pointBackgroundColor: '#ef4444',
+                    pointBorderColor: '#ffffff',
+                    pointRadius: isLine ? 4 : 0,
+                    pointHoverRadius: 6,
+                    borderWidth: isLine ? 2.5 : 0,
+                    borderRadius: isLine ? 0 : (isStacked ? 0 : 6),
+                    tension: 0.3,
+                    fill: isLine
+                }
+            ];
+
+            if (isM9) {
+                datasets.push({
+                    label: etcName,
+                    data: etcValues,
+                    borderColor: '#f59e0b',
+                    backgroundColor: isLine ? 'rgba(245, 158, 11, 0.12)' : 'rgba(245, 158, 11, 0.85)',
+                    pointBackgroundColor: '#f59e0b',
+                    pointBorderColor: '#ffffff',
+                    pointRadius: isLine ? 4 : 0,
+                    pointHoverRadius: 6,
+                    borderWidth: isLine ? 2.5 : 0,
+                    borderRadius: isLine ? 0 : (isStacked ? 0 : 6),
+                    tension: 0.3,
+                    fill: isLine
+                });
+            }
+
+            datasets.push({
+                label: mflowName,
+                data: mflowValues,
+                borderColor: '#2563eb',
+                backgroundColor: isLine ? 'rgba(37, 99, 235, 0.12)' : 'rgba(37, 99, 235, 0.85)',
+                pointBackgroundColor: '#2563eb',
+                pointBorderColor: '#ffffff',
+                pointRadius: isLine ? 4 : 0,
+                pointHoverRadius: 6,
+                borderWidth: isLine ? 2.5 : 0,
+                borderRadius: isLine ? 0 : (isStacked ? { topLeft: 6, topRight: 6 } : 6),
+                tension: 0.3,
+                fill: isLine
+            });
+
+            mainChartInstance = new Chart(ctxMain, {
+                type: chartTypeToUse,
+                data: { labels: labels, datasets: datasets },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: {
+                        legend: {
+                            position: 'top',
+                            labels: { usePointStyle: true, padding: 16, font: { family: 'Prompt', size: 12, weight: '500' } }
+                        },
+                        tooltip: { backgroundColor: '#1e293b', padding: 12, cornerRadius: 8 }
+                    },
+                    scales: {
+                        y: { 
+                            stacked: isStacked,
+                            beginAtZero: true, 
+                            grid: { color: '#f1f5f9' }, 
+                            ticks: { font: { family: 'Inter', size: 11 }, color: '#64748b' } 
+                        },
+                        x: { 
+                            stacked: isStacked,
+                            grid: { display: false }, 
+                            ticks: { font: { family: 'Prompt', size: 11 }, color: '#475569', maxRotation: 0 } 
+                        }
+                    }
+                }
+            });
+
+            // 2. Doughnut Chart
+            const totalMTC = mtcValues.reduce((a, b) => a + b, 0);
+            const totalETC = isM9 ? etcValues.reduce((a, b) => a + b, 0) : 0;
+            const totalMFlow = mflowValues.reduce((a, b) => a + b, 0);
+            const totalDoughnut = totalMTC + totalETC + totalMFlow;
+
+            const formatPct2 = (val) => totalDoughnut > 0 ? ((val / totalDoughnut) * 100).toFixed(2) : '0.00';
+
+            let doughnutLabels = [`${mtcName} (${formatPct2(totalMTC)}%)`];
+            let doughnutData = [totalMTC];
+            let doughnutColors = ['#ef4444'];
+            let doughnutHover = ['#dc2626'];
+
+            if (isM9) {
+                doughnutLabels.push(`${etcName} (${formatPct2(totalETC)}%)`);
+                doughnutData.push(totalETC);
+                doughnutColors.push('#f59e0b');
+                doughnutHover.push('#d97706');
+            }
+
+            doughnutLabels.push(`${mflowName} (${formatPct2(totalMFlow)}%)`);
+            doughnutData.push(totalMFlow);
+            doughnutColors.push('#2563eb');
+            doughnutHover.push('#1d4ed8');
+
+            const ctxDoughnut = document.getElementById('doughnutChart').getContext('2d');
+            if (doughnutChartInstance) doughnutChartInstance.destroy();
+
+            doughnutChartInstance = new Chart(ctxDoughnut, {
+                type: 'doughnut',
+                data: {
+                    labels: doughnutLabels,
+                    datasets: [{
+                        data: doughnutData,
+                        backgroundColor: doughnutColors,
+                        hoverBackgroundColor: doughnutHover,
+                        borderWidth: 3,
+                        borderColor: '#ffffff'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '65%',
+                    plugins: {
+                        legend: { position: 'bottom', labels: { boxWidth: 14, padding: 16, font: { family: 'Prompt', size: 12 }, color: '#334155' } },
+                        tooltip: {
+                            backgroundColor: '#1e293b',
+                            padding: 10,
+                            cornerRadius: 8,
+                            callbacks: {
+                                label: function(context) {
+                                    const val = Number(context.parsed || 0);
+                                    const pct = totalDoughnut > 0 ? ((val / totalDoughnut) * 100).toFixed(2) : '0.00';
+                                    return ` ${context.label.replace(/\s*\([^)]*%\)$/, '')}: ${val.toLocaleString('th-TH')} (${pct}%)`;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        // 3. Yearly Comparison Chart
+        function renderYearlyStackedChart() {
+            const canvas = document.getElementById('yearlyStackedChart');
+            if (!canvas) return;
+
+            const idxTotal = getColMonthlyTotal();
+
+            const subtitleEl = document.getElementById('yearlyChartSubtitle');
+            if (subtitleEl) {
+                subtitleEl.textContent = `สายทาง ${currentSheetName} | แยกแสดงแต่ละเดือน มกราคม - ธันวาคม`;
+            }
+
+            const yearColorPalette = [
+                { bg: 'rgba(99, 102, 241, 0.88)', hover: '#4f46e5', border: '#4338ca' },   // Indigo
+                { bg: 'rgba(16, 185, 129, 0.88)', hover: '#059669', border: '#047857' },   // Emerald
+                { bg: 'rgba(245, 158, 11, 0.88)', hover: '#d97706', border: '#b45309' },   // Amber
+                { bg: 'rgba(239, 68, 68, 0.88)', hover: '#dc2626', border: '#b91c1c' },    // Red
+                { bg: 'rgba(14, 165, 233, 0.88)', hover: '#0284c7', border: '#0369a1' },   // Sky
+                { bg: 'rgba(168, 85, 247, 0.88)', hover: '#9333ea', border: '#7e22ce' },   // Purple
+                { bg: 'rgba(236, 72, 153, 0.88)', hover: '#db2777', border: '#be185d' }    // Pink
+            ];
+
+            const activeYears = availableYears.filter(yr => checkedYears.has(yr));
+
+            const orderedMonthsCanonical = [
+                'ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.',
+                'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'
+            ];
+            const monthAliases = {
+                'มค.': 'ม.ค.', 'มค': 'ม.ค.', 'ม.ค': 'ม.ค.', 'มกราคม': 'ม.ค.',
+                'กพ.': 'ก.พ.', 'กพ': 'ก.พ.', 'ก.พ': 'ก.พ.', 'กุมภาพันธ์': 'ก.พ.',
+                'มีค.': 'มี.ค.', 'มีค': 'มี.ค.', 'มี.ค': 'มี.ค.', 'มีนาคม': 'มี.ค.',
+                'เมย.': 'เม.ย.', 'เมย': 'เม.ย.', 'เม.ย': 'เม.ย.', 'เมษายน': 'เม.ย.',
+                'พค.': 'พ.ค.', 'พค': 'พ.ค.', 'พ.ค': 'พ.ค.', 'พฤษภาคม': 'พ.ค.',
+                'มิย.': 'มิ.ย.', 'มิย': 'มิ.ย.', 'มิ.ย': 'มิ.ย.', 'มิถุนายน': 'มิ.ย.',
+                'กค.': 'ก.ค.', 'กค': 'ก.ค.', 'ก.ค': 'ก.ค.', 'กรกฎาคม': 'ก.ค.',
+                'สค.': 'ส.ค.', 'สค': 'ส.ค.', 'ส.ค': 'ส.ค.', 'สิงหาคม': 'ส.ค.',
+                'กย.': 'ก.ย.', 'กย': 'ก.ย.', 'ก.ย': 'ก.ย.', 'กันยายน': 'ก.ย.',
+                'ตค.': 'ต.ค.', 'ตค': 'ต.ค.', 'ต.ค': 'ต.ค.', 'ตุลาคม': 'ต.ค.',
+                'พย.': 'พ.ย.', 'พย': 'พ.ย.', 'พ.ย': 'พ.ย.', 'พฤศจิกายน': 'พ.ย.',
+                'ธค.': 'ธ.ค.', 'ธค': 'ธ.ค.', 'ธ.ค': 'ธ.ค.', 'ธันวาคม': 'ธ.ค.'
+            };
+            const normalizeMonthKey = (label) => {
+                const clean = String(label || '').trim().replace(/\s+/g, '');
+                if (orderedMonthsCanonical.includes(clean)) return clean;
+                return monthAliases[clean] || clean;
+            };
+
+            const presentMonthsSet = new Set();
+            allRows.forEach(row => {
+                presentMonthsSet.add(normalizeMonthKey(getMonthLabelX(row)));
+            });
+
+            const extraMonths = Array.from(presentMonthsSet).filter(m => !orderedMonthsCanonical.includes(m));
+            const monthLabels = [...orderedMonthsCanonical, ...extraMonths];
+
+            const yearMonthTotals = new Map();
+            activeYears.forEach(yr => {
+                const mMap = new Map();
+                monthLabels.forEach(m => mMap.set(m, 0));
+                yearMonthTotals.set(yr, mMap);
+            });
+
+            allRows.forEach(row => {
+                const yr = getRawYearValue(row);
+                if (!yearMonthTotals.has(yr)) return;
+                const monthKey = normalizeMonthKey(getMonthLabelX(row));
+                const val = row[idxTotal]?.num || 0;
+                const mMap = yearMonthTotals.get(yr);
+                mMap.set(monthKey, (mMap.get(monthKey) || 0) + val);
+            });
+
+            const monthlyDatasets = activeYears.map((yr, index) => {
+                const palette = yearColorPalette[index % yearColorPalette.length];
+                const mMap = yearMonthTotals.get(yr);
+                return {
+                    label: formatYearDisplay(yr),
+                    data: monthLabels.map(m => mMap.get(m) || 0),
+                    backgroundColor: palette.bg,
+                    hoverBackgroundColor: palette.hover,
+                    borderColor: palette.border,
+                    borderWidth: 1,
+                    borderRadius: 6
+                };
+            });
+
+            const ctxYearly = canvas.getContext('2d');
+            if (yearlyStackedChartInstance) yearlyStackedChartInstance.destroy();
+
+            yearlyStackedChartInstance = new Chart(ctxYearly, {
+                type: 'bar',
+                data: {
+                    labels: monthLabels,
+                    datasets: monthlyDatasets
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: {
+                        legend: {
+                            position: 'top',
+                            labels: {
+                                usePointStyle: true,
+                                padding: 16,
+                                font: { family: 'Prompt', size: 12, weight: '500' }
+                            }
+                        },
+                        tooltip: {
+                            backgroundColor: '#1e293b',
+                            padding: 12,
+                            cornerRadius: 8
+                        }
+                    },
+                    scales: {
+                        x: {
+                            stacked: false,
+                            grid: { display: false },
+                            ticks: { font: { family: 'Prompt', size: 12 }, color: '#334155', maxRotation: 0 }
+                        },
+                        y: {
+                            stacked: false,
+                            beginAtZero: true,
+                            grid: { color: '#f1f5f9' },
+                            ticks: { font: { family: 'Inter', size: 11 }, color: '#64748b' }
+                        }
+                    }
+                }
+            });
+        }
+
+        // ==========================================
+        // 6. การจัดการ Alert
+        // ==========================================
+        function showAlert(title, message) {
+            const box = document.getElementById('alertBox');
+            document.getElementById('alertTitle').textContent = title;
+            document.getElementById('alertMessage').textContent = message;
+            box.classList.remove('hidden');
+        }
+
+        function hideAlert() {
+            document.getElementById('alertBox').classList.add('hidden');
+        }
+
+        // ==========================================
+        // 7. เริ่มต้นทำงานเมื่อโหลดหน้าเว็บ
+        // ==========================================
+        window.onload = function() {
+            document.title = `Dashboard ปริมาณจราจรรายปี (${currentSheetName})`;
+            const sheetSelector = document.getElementById('sheetSelector');
+            if (sheetSelector) sheetSelector.value = currentSheetName;
+            lucide.createIcons();
+            fetchJSONPData();
+        };
+    </script>
+</body>
+</html>
